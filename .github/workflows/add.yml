@@ -1,0 +1,38 @@
+name: Add a video
+on:
+  workflow_dispatch:
+    inputs:
+      file: {description: "Video file name in the videos branch", required: true}
+      title: {description: "Title (max 100 characters)", required: true}
+      description: {description: "Description", required: false}
+      tags: {description: "Tags, separated by commas", required: false}
+      thumbnail: {description: "Thumbnail file name (optional)", required: false}
+      when: {description: "now, or 2027-01-05 16:00 (Amsterdam time)", required: true, default: "now"}
+      ai: {description: "Mark as AI-generated", type: boolean, default: true}
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: youtube
+  cancel-in-progress: false
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - run: |
+          python3 add.py
+          git config user.name "youtube-uploader"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add queue && git commit -qm "Add a video" && git push -q
+          gh workflow run upload.yml --ref main
+        env:
+          FILE: ${{ inputs.file }}
+          TITLE: ${{ inputs.title }}
+          DESCRIPTION: ${{ inputs.description }}
+          TAGS: ${{ inputs.tags }}
+          THUMBNAIL: ${{ inputs.thumbnail }}
+          WHEN: ${{ inputs.when }}
+          AI: ${{ inputs.ai }}
+          GH_TOKEN: ${{ github.token }}
