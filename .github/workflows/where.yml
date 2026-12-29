@@ -1,0 +1,13 @@
+name: Check that the keys are there
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "REPORT secret_exact id=${{ secrets.YT_CLIENT_ID != '' }} secret=${{ secrets.YT_CLIENT_SECRET != '' }} token=${{ secrets.YT_REFRESH_TOKEN != '' }}"
+          echo "REPORT variable id=${{ vars.YT_CLIENT_ID != '' }} secret=${{ vars.YT_CLIENT_SECRET != '' }} token=${{ vars.YT_REFRESH_TOKEN != '' }}"
+          echo "REPORT any_name YT=${{ contains(toJSON(secrets), '"YT') }} CLIENT=${{ contains(toJSON(secrets), 'CLIENT') }} REFRESH=${{ contains(toJSON(secrets), 'REFRESH') }} google_id_value=${{ contains(toJSON(secrets), 'apps.googleusercontent.com') }}"
+          echo "REPORT any_variable CLIENT=${{ contains(toJSON(vars), 'CLIENT') }} REFRESH=${{ contains(toJSON(vars), 'REFRESH') }}"
