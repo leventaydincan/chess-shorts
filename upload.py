@@ -7,7 +7,7 @@ Leave publishAt out to publish straight away. Videos are read from the "videos" 
 Before each upload the queue file is marked "started" and pushed, so a crash can never post a video twice.
 """
 import datetime as dt, json, os, pathlib, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
-MAX_A_DAY = 10          # YouTube stops new channels at about 10 uploads in 24 hours
+MAX_A_DAY = 15          # our own brake; YouTube refuses by itself when its daily limit is reached
 CHANNEL = os.environ.get("YT_CHANNEL", "UCL5k_X1vp90G6YmMuE71Fgw")   # uploads go to this channel only
 AHEAD = dt.timedelta(hours=26)   # upload at most this long before the publishing time
 API = os.environ.get("YT_API", "https://www.googleapis.com")
