@@ -45,7 +45,10 @@ def yt(tok, path, body=None, method=None):
     return json.loads(x) if x else {}
 def right_channel(tok):
     try: i = yt(tok, "channels?part=snippet,status&mine=true").get("items", [])
-    except urllib.error.HTTPError as e: raise SystemExit(f"YouTube refused the channel check ({why(e)}).")
+    except urllib.error.HTTPError as e:
+        try: m = json.loads(e.read())["error"]; m = f"{m['errors'][0]['reason']}: {m['message']}"
+        except Exception: m = f"HTTP {e.code}"
+        raise SystemExit(f"YouTube refused the channel check ({m}).")
     if not i or i[0]["id"] != CHANNEL: raise SystemExit("The keys belong to another channel, so nothing is uploaded.")
     print("Connected to the right channel:", i[0]["snippet"]["title"], "| long uploads:", i[0].get("status", {}).get("longUploadsStatus"))
 def playlist(tok, name, vid):
