@@ -78,11 +78,15 @@ def edit(tok, v):
         sn = {k: i["snippet"][k] for k in ("title", "description", "tags", "categoryId", "defaultLanguage", "defaultAudioLanguage") if k in i["snippet"]}
         sn.update({k: v[k] for k in ("title", "description", "tags") if k in v})
         yt(tok, "videos?part=snippet", {"id": vid, "snippet": sn}, "PUT")
-    if v.get("publishNow"):   # makes a waiting video public, without a new upload
+    if v.get("publishNow") or v.get("publishAt"):   # publishes or re-times a waiting video, without a new upload
         i = yt(tok, f"videos?part=snippet,status&id={vid}")["items"][0]
         if i["snippet"]["channelId"] != CHANNEL: raise SystemExit("That video is not on this channel.")
         st = {k: i["status"][k] for k in ("embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids") if k in i["status"]}
-        yt(tok, "videos?part=status", {"id": vid, "status": {**st, "privacyStatus": "public", "containsSyntheticMedia": True}}, "PUT")
+        if v.get("publishAt"):
+            if i["status"]["privacyStatus"] != "private": raise SystemExit("That video is already public, so its time can't change.")
+            st.update(privacyStatus="private", publishAt=dt.datetime.fromisoformat(v["publishAt"]).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        else: st["privacyStatus"] = "public"
+        yt(tok, "videos?part=status", {"id": vid, "status": {**st, "containsSyntheticMedia": True}}, "PUT")
     if v.get("playlist"): playlist(tok, v["playlist"], vid)
 def report(tok):
     c = yt(tok, "channels?part=statistics,contentDetails&mine=true")["items"][0]; s = c["statistics"]
