@@ -9,7 +9,7 @@ Before each upload the queue file is marked "started" and pushed, so a crash can
 import datetime as dt, json, os, pathlib, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 MAX_A_DAY = 10          # YouTube stops new channels at about 10 uploads in 24 hours
 CHANNEL = os.environ.get("YT_CHANNEL", "UCL5k_X1vp90G6YmMuE71Fgw")   # uploads go to this channel only
-AHEAD = dt.timedelta(hours=48)   # upload at most this long before the publishing time
+AHEAD = dt.timedelta(hours=26)   # upload at most this long before the publishing time
 API = os.environ.get("YT_API", "https://www.googleapis.com")
 TOKEN = os.environ.get("YT_TOKEN_URL", "https://oauth2.googleapis.com/token")
 FILES = os.environ.get("FILES_URL", f"https://raw.githubusercontent.com/{os.environ.get('GITHUB_REPOSITORY','')}/videos/")
@@ -69,11 +69,33 @@ def playlist(tok, name, vid):
         except urllib.error.HTTPError as e:
             if e.code not in (404, 409) or k == 3: raise
             time.sleep(5)
+def edit(tok, v):
+    """{"edit": "videoId", "title"/"description"/"tags": new values, "playlist": "name"} changes a video that is already on the channel."""
+    vid = v["edit"]
+    if any(k in v for k in ("title", "description", "tags")):
+        i = yt(tok, f"videos?part=snippet&id={vid}")["items"][0]
+        if i["snippet"]["channelId"] != CHANNEL: raise SystemExit("That video is not on this channel.")
+        sn = {k: i["snippet"][k] for k in ("title", "description", "tags", "categoryId", "defaultLanguage", "defaultAudioLanguage") if k in i["snippet"]}
+        sn.update({k: v[k] for k in ("title", "description", "tags") if k in v})
+        yt(tok, "videos?part=snippet", {"id": vid, "snippet": sn}, "PUT")
+    if v.get("playlist"): playlist(tok, v["playlist"], vid)
+def report(tok):
+    c = yt(tok, "channels?part=statistics,contentDetails&mine=true")["items"][0]; s = c["statistics"]
+    print("REPORT channel | views", s.get("viewCount"), "| subscribers", s.get("subscriberCount"), "| videos", s.get("videoCount"))
+    up = yt(tok, "playlistItems?part=contentDetails&maxResults=50&playlistId=" + c["contentDetails"]["relatedPlaylists"]["uploads"])["items"]
+    for i in yt(tok, "videos?part=snippet,status,statistics&id=" + ",".join(x["contentDetails"]["videoId"] for x in up))["items"]:
+        t = i["statistics"]; st = i["status"]
+        print("REPORT", i["id"], "|", st["privacyStatus"], st.get("publishAt", ""), "|", st.get("uploadStatus"), "| views", t.get("viewCount"), "| likes", t.get("likeCount"), "| comments", t.get("commentCount"), "|", i["snippet"]["title"])
+    try:
+        for i in yt(tok, f"commentThreads?part=snippet&maxResults=30&order=time&allThreadsRelatedToChannelId={CHANNEL}")["items"]:
+            q = i["snippet"]["topLevelComment"]["snippet"]; print("REPORT comment |", i["snippet"].get("videoId"), "|", q["publishedAt"], "|", " ".join(q["textOriginal"].split())[:400])
+    except urllib.error.HTTPError as e: print("REPORT comments not readable:", why(e))
 def load():
     o = []
     for p in sorted(Q.glob("*.json")):
         v = json.loads(p.read_text()); v["_p"] = p
         t = v.get("publishAt"); v["_t"] = dt.datetime.fromisoformat(t).astimezone(dt.timezone.utc) if t else None
+        if v.get("edit"): v.setdefault("title", "-")
         if not v.get("title") or len(v["title"]) > 100 or any(c in v["title"] for c in "<>"): raise SystemExit(f"{p}: title missing, over 100 characters or with < >")
         if len(v.get("description", "").encode()) > 5000: raise SystemExit(f"{p}: description over 5000 bytes")
         o.append(v)
@@ -97,14 +119,22 @@ def upload(v, tok):
     return r["id"]
 def main():
     items = load(); bad = []
-    recent = sum(1 for p in D.glob("*.json") if now() - dt.datetime.fromisoformat(json.loads(p.read_text())["uploadedAt"]) < dt.timedelta(hours=24))
+    edits = [v for v in items if v.get("edit")]; items = [v for v in items if not v.get("edit")]
+    recent = sum(1 for p in D.glob("*.json") if "uploadedAt" in p.read_text() and now() - dt.datetime.fromisoformat(json.loads(p.read_text())["uploadedAt"]) < dt.timedelta(hours=24))
     todo = [v for v in items if not v.get("started") and (not v["_t"] or v["_t"] - now() < AHEAD)]
     for v in items:
         if v.get("started"): bad.append(v["_p"].name); print(f"::error::{v['_p'].name} was started before but not finished. Check the channel before trying again.")
-    print(f"{len(items)} in the queue, {len(todo)} due, {recent} uploaded in the last 24 hours")
+    print(f"{len(items)} in the queue, {len(todo)} due, {len(edits)} changes, {recent} uploaded in the last 24 hours")
     if "--check" in sys.argv: return
-    tok = access() if todo or os.environ.get("TEST_KEYS") == "true" else None
+    tok = access() if todo or edits or os.environ.get("TEST_KEYS") == "true" else None
     if tok: print("Google accepted the keys."); right_channel(tok)
+    for v in edits:
+        p = v["_p"]; clean = {k: x for k, x in v.items() if k[0] != "_"}
+        if clean.get("title") == "-": del clean["title"]
+        try: edit(tok, clean)
+        except (urllib.error.HTTPError, KeyError, IndexError) as e: print(f"::error::{p.name}: change refused ({why(e) if hasattr(e, 'read') else e!r}). It stays in the queue."); bad.append(p.name); continue
+        (D / p.name).write_text(json.dumps({**clean, "changedAt": now().isoformat()}, indent=1, ensure_ascii=False)); p.unlink(); print("Changed", p.stem)
+    if edits: save("Change videos on the channel") if subprocess.run(["git", "status", "--porcelain", "queue", "done"], capture_output=True).stdout else None
     for v in todo:
         if recent >= MAX_A_DAY: print("::warning::Daily maximum reached, the rest waits."); break
         p = v["_p"]; clean = {k: x for k, x in v.items() if k[0] != "_"}
@@ -121,5 +151,6 @@ def main():
             except (urllib.error.HTTPError, KeyError) as e: clean["playlistError"] = why(e) if hasattr(e, "read") else str(e); print("::warning::playlist refused:", clean["playlistError"])
         (D / p.name).write_text(json.dumps({**clean, "videoId": vid, "url": f"https://www.youtube.com/watch?v={vid}", "uploadedAt": now().isoformat()}, indent=1, ensure_ascii=False))
         p.unlink(); save(f"Uploaded {p.stem}"); recent += 1; print(f"Uploaded {p.stem}: https://www.youtube.com/watch?v={vid}")
+    if os.environ.get("TEST_KEYS") == "true": report(tok)
     if bad: sys.exit(1)
 if __name__ == "__main__": main()
