@@ -8,7 +8,8 @@ Before each upload the queue file is marked "started" and pushed, so a crash can
 """
 import datetime as dt, json, os, pathlib, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 MAX_A_DAY = 10          # YouTube stops new channels at about 10 uploads in 24 hours
-AHEAD = dt.timedelta(hours=20)   # upload at most this long before the publishing time
+CHANNEL = os.environ.get("YT_CHANNEL", "UCL5k_X1vp90G6YmMuE71Fgw")   # uploads go to this channel only
+AHEAD = dt.timedelta(hours=48)   # upload at most this long before the publishing time
 API = os.environ.get("YT_API", "https://www.googleapis.com")
 TOKEN = os.environ.get("YT_TOKEN_URL", "https://oauth2.googleapis.com/token")
 FILES = os.environ.get("FILES_URL", f"https://raw.githubusercontent.com/{os.environ.get('GITHUB_REPOSITORY','')}/videos/")
@@ -33,6 +34,33 @@ def access():
                                 "refresh_token": os.environ["YT_REFRESH_TOKEN"].strip(), "grant_type": "refresh_token"}).encode()
     try: return json.loads(call(TOKEN, b).read())["access_token"]
     except urllib.error.HTTPError as e: raise SystemExit(f"Google refused the sign-in keys ({e.code}). Check the three YT_ secrets.")
+def yt(tok, path, body=None, method=None):
+    h = {"Authorization": "Bearer " + tok, "Content-Type": "application/json; charset=UTF-8"}
+    x = call(API + "/youtube/v3/" + path, json.dumps(body).encode() if body is not None else None, h, method or ("POST" if body is not None else "GET")).read()
+    return json.loads(x) if x else {}
+def right_channel(tok):
+    try: i = yt(tok, "channels?part=snippet,status&mine=true").get("items", [])
+    except urllib.error.HTTPError as e: raise SystemExit(f"YouTube refused the channel check ({why(e)}).")
+    if not i or i[0]["id"] != CHANNEL: raise SystemExit("The keys belong to another channel, so nothing is uploaded.")
+    print("Connected to the right channel:", i[0]["snippet"]["title"], "| long uploads:", i[0].get("status", {}).get("longUploadsStatus"))
+def playlist(tok, name, vid):
+    """Adds a video to a playlist of this channel once, and makes the playlist if it isn't there."""
+    ls, page = {}, ""
+    while True:
+        a = yt(tok, "playlists?part=snippet&mine=true&maxResults=50" + page)
+        ls.update({p["snippet"]["title"]: p["id"] for p in a["items"]})
+        if not a.get("nextPageToken"): break
+        page = "&pageToken=" + a["nextPageToken"]
+    pid = ls.get(name) or yt(tok, "playlists?part=snippet,status", {"snippet": {"title": name}, "status": {"privacyStatus": "public"}})["id"]
+    try:
+        if yt(tok, f"playlistItems?part=id&playlistId={pid}&videoId={vid}")["items"]: return
+    except urllib.error.HTTPError as e:
+        if e.code != 404: raise
+    for k in range(4):   # a new playlist can need a moment
+        try: return yt(tok, "playlistItems?part=snippet", {"snippet": {"playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": vid}}})
+        except urllib.error.HTTPError as e:
+            if e.code not in (404, 409) or k == 3: raise
+            time.sleep(5)
 def load():
     o = []
     for p in sorted(Q.glob("*.json")):
@@ -68,7 +96,7 @@ def main():
     print(f"{len(items)} in the queue, {len(todo)} due, {recent} uploaded in the last 24 hours")
     if "--check" in sys.argv: return
     tok = access() if todo or os.environ.get("TEST_KEYS") == "true" else None
-    if tok: print("Google accepted the keys.")
+    if tok: print("Google accepted the keys."); right_channel(tok)
     for v in todo:
         if recent >= MAX_A_DAY: print("::warning::Daily maximum reached, the rest waits."); break
         p = v["_p"]; clean = {k: x for k, x in v.items() if k[0] != "_"}
@@ -80,6 +108,9 @@ def main():
             print(f"::error::{p.name}: YouTube refused it ({r}). It stays in the queue."); bad.append(p.name); break
         clean.pop("lastError", None); clean.pop("lastTry", None)
         if v.get("thumbnailError"): clean["thumbnailError"] = v["thumbnailError"]
+        if v.get("playlist"):
+            try: playlist(tok, v["playlist"], vid)
+            except (urllib.error.HTTPError, KeyError) as e: clean["playlistError"] = why(e) if hasattr(e, "read") else str(e); print("::warning::playlist refused:", clean["playlistError"])
         (D / p.name).write_text(json.dumps({**clean, "videoId": vid, "url": f"https://www.youtube.com/watch?v={vid}", "uploadedAt": now().isoformat()}, indent=1, ensure_ascii=False))
         p.unlink(); save(f"Uploaded {p.stem}"); recent += 1; print(f"Uploaded {p.stem}: https://www.youtube.com/watch?v={vid}")
     if bad: sys.exit(1)
