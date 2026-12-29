@@ -20,5 +20,6 @@
  "aiContent": true,
  "playlist": "Chess Quizzes 🧠",
  "thumbnail": "chess-quiz-night-thumbnail.png",
- "started": "2026-12-29T10:12:15.385988+00:00"
+ "lastError": "uploadLimitExceeded",
+ "lastTry": "2026-12-29T10:12:17.284442+00:00"
 }
