@@ -33,7 +33,12 @@ def access():
     b = urllib.parse.urlencode({"client_id": os.environ["YT_CLIENT_ID"].strip(), "client_secret": os.environ["YT_CLIENT_SECRET"].strip(),
                                 "refresh_token": os.environ["YT_REFRESH_TOKEN"].strip(), "grant_type": "refresh_token"}).encode()
     try: return json.loads(call(TOKEN, b).read())["access_token"]
-    except urllib.error.HTTPError as e: raise SystemExit(f"Google refused the sign-in keys ({e.code}). Check the three YT_ secrets.")
+    except urllib.error.HTTPError as e:
+        try: r = json.loads(e.read()); r = f"{r.get('error')}: {r.get('error_description')}"
+        except Exception: r = "no reason given"
+        i, c, t = (os.environ[k].strip() for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"))
+        print("Do the keys look right? id:", i.endswith(".apps.googleusercontent.com"), "| secret:", c.startswith("GOCSPX-"), "| refresh token:", t.startswith("1//"), "| access token pasted instead:", t.startswith("ya29."), "| authorization code pasted instead:", t.startswith("4/"))
+        raise SystemExit(f"Google refused the sign-in keys ({e.code}, {r}). Check the three YT_ secrets.")
 def yt(tok, path, body=None, method=None):
     h = {"Authorization": "Bearer " + tok, "Content-Type": "application/json; charset=UTF-8"}
     x = call(API + "/youtube/v3/" + path, json.dumps(body).encode() if body is not None else None, h, method or ("POST" if body is not None else "GET")).read()
