@@ -104,7 +104,7 @@ def report(tok):
     up = yt(tok, "playlistItems?part=contentDetails&maxResults=50&playlistId=" + c["contentDetails"]["relatedPlaylists"]["uploads"])["items"]
     for i in yt(tok, "videos?part=snippet,status,statistics&id=" + ",".join(x["contentDetails"]["videoId"] for x in up))["items"]:
         t = i["statistics"]; st = i["status"]
-        print("REPORT", i["id"], "|", st["privacyStatus"], st.get("publishAt", ""), "|", st.get("uploadStatus"), "| views", t.get("viewCount"), "| likes", t.get("likeCount"), "| comments", t.get("commentCount"), "|", i["snippet"]["title"])
+        print("REPORT", i["id"], "|", st["privacyStatus"], st.get("publishAt", ""), "|", st.get("uploadStatus"), "| views", t.get("viewCount"), "| likes", t.get("likeCount"), "| comments", t.get("commentCount"), "|", i["snippet"]["title"], "| own Shorts picture:", i["snippet"].get("thumbnails", {}).get("shortsAspectRatio", {}).get("url", "no"))
     try:
         for i in yt(tok, f"commentThreads?part=snippet&maxResults=30&order=time&allThreadsRelatedToChannelId={CHANNEL}")["items"]:
             q = i["snippet"]["topLevelComment"]["snippet"]; print("REPORT comment |", i["snippet"].get("videoId"), "|", q["publishedAt"], "|", " ".join(q["textOriginal"].split())[:400])
