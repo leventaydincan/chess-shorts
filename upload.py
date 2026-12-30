@@ -69,8 +69,17 @@ def playlist(tok, name, vid):
         except urllib.error.HTTPError as e:
             if e.code not in (404, 409) or k == 3: raise
             time.sleep(5)
+def thumb(tok, vid, t):
+    """Sets the picture of a video or Short. YouTube takes it for Shorts only after processing, so this waits for that (at most 5 minutes)."""
+    img = call(t if t.startswith("https://") else FILES + urllib.parse.quote(t)).read()
+    for k in range(30):
+        i = yt(tok, f"videos?part=snippet,status,processingDetails&id={vid}")["items"][0]
+        if i["snippet"]["channelId"] != CHANNEL: raise SystemExit("That video is not on this channel.")
+        if i["status"].get("uploadStatus") == "processed" and i.get("processingDetails", {}).get("processingStatus") != "processing": break
+        time.sleep(10)
+    call(API + f"/upload/youtube/v3/thumbnails/set?videoId={vid}", img, {"Authorization": "Bearer " + tok, "Content-Type": "image/png" if t.endswith("png") else "image/jpeg"}, "POST")
 def edit(tok, v):
-    """{"edit": "videoId", "title"/"description"/"tags": new values, "playlist": "name"} changes a video that is already on the channel."""
+    """{"edit": "videoId", "title"/"description"/"tags": new values, "thumbnail": "name.jpg", "playlist": "name"} changes a video that is already on the channel."""
     vid = v["edit"]
     if any(k in v for k in ("title", "description", "tags")):
         i = yt(tok, f"videos?part=snippet&id={vid}")["items"][0]
@@ -87,6 +96,7 @@ def edit(tok, v):
             st.update(privacyStatus="private", publishAt=dt.datetime.fromisoformat(v["publishAt"]).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         else: st["privacyStatus"] = "public"
         yt(tok, "videos?part=status", {"id": vid, "status": {**st, "containsSyntheticMedia": True}}, "PUT")
+    if v.get("thumbnail"): thumb(tok, vid, v["thumbnail"])
     if v.get("playlist"): playlist(tok, v["playlist"], vid)
 def report(tok):
     c = yt(tok, "channels?part=statistics,contentDetails&mine=true")["items"][0]; s = c["statistics"]
@@ -120,11 +130,9 @@ def upload(v, tok):
     h = {"Authorization": "Bearer " + tok, "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(len(data))}
     loc = call(API + "/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", json.dumps(body).encode(), h, "POST").headers["Location"]
     r = json.loads(call(loc, data, {"Authorization": "Bearer " + tok, "Content-Type": "video/mp4"}, "PUT").read())
-    if v.get("thumbnail"):
-        try:
-            t = v["thumbnail"]; img = call(t if t.startswith("https://") else FILES + urllib.parse.quote(t)).read()
-            call(API + f"/upload/youtube/v3/thumbnails/set?videoId={r['id']}", img, {"Authorization": "Bearer " + tok, "Content-Type": "image/png" if t.endswith("png") else "image/jpeg"}, "POST")
-        except urllib.error.HTTPError as e: v["thumbnailError"] = why(e); print("::warning::thumbnail refused:", v["thumbnailError"])
+    if v.get("thumbnail"):   # the video is posted by now, so a problem with the picture never stops the rest
+        try: thumb(tok, r["id"], v["thumbnail"])
+        except (urllib.error.URLError, KeyError, IndexError) as e: v["thumbnailError"] = why(e) if hasattr(e, "read") else repr(e); print("::warning::thumbnail refused:", v["thumbnailError"])
     return r["id"]
 def main():
     items = load(); bad = []
