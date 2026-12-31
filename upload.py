@@ -96,6 +96,12 @@ def edit(tok, v):
             st.update(privacyStatus="private", publishAt=dt.datetime.fromisoformat(v["publishAt"]).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         else: st["privacyStatus"] = "public"
         yt(tok, "videos?part=status", {"id": vid, "status": {**st, "containsSyntheticMedia": True}}, "PUT")
+    if v.get("keepPrivate"):   # takes a waiting video off the schedule; it stays on the channel as private
+        i = yt(tok, f"videos?part=snippet,status&id={vid}")["items"][0]
+        if i["snippet"]["channelId"] != CHANNEL: raise SystemExit("That video is not on this channel.")
+        if i["status"]["privacyStatus"] != "private": raise SystemExit("That video is already public, so it is left alone.")
+        st = {k: i["status"][k] for k in ("embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids") if k in i["status"]}
+        yt(tok, "videos?part=status", {"id": vid, "status": {**st, "privacyStatus": "private", "containsSyntheticMedia": True}}, "PUT")
     if v.get("thumbnail"): thumb(tok, vid, v["thumbnail"])
     if v.get("playlist"): playlist(tok, v["playlist"], vid)
 def report(tok):
